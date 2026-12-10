@@ -48,7 +48,14 @@ abstract class MergeStaticArchivesTask : DefaultTask() {
         val slices = archs.map { arch ->
             val members = collectMembers(inputs, arch, archs.size > 1, dir, arCommand)
             val merged = File(dir, "merged-$arch.a")
-            run(*arCommand, "-crs", merged.absolutePath, *members.map(File::getAbsolutePath).toTypedArray())
+            val relativeMembers = members.map { it.relativeTo(dir).path }
+            if (useXcrun) {
+                run(*arCommand, "-crs", merged.absolutePath, *relativeMembers.toTypedArray(), cwd = dir)
+            } else {
+                val rspFile = File(dir, "members-$arch.rsp")
+                rspFile.writeText(relativeMembers.joinToString("\n", postfix = "\n"))
+                run(*arCommand, "-crs", merged.absolutePath, "@${rspFile.absolutePath}", cwd = dir)
+            }
             merged
         }
         outputFile.parentFile.mkdirs()
@@ -71,6 +78,8 @@ abstract class MergeStaticArchivesTask : DefaultTask() {
         val sha256 = MessageDigest.getInstance("SHA-256")
         val seen = hashSetOf<String>()
         val members = mutableListOf<File>()
+        val packedDir = File(dir, "packed-$arch").apply { mkdirs() }
+        var uniqueId = 0
         inputs.forEachIndexed { index, input ->
             val slice = if (isFat) {
                 File(dir, "$index-$arch.a").also {
@@ -80,13 +89,35 @@ abstract class MergeStaticArchivesTask : DefaultTask() {
                 input
             }
             val objects = File(dir, "$index-$arch").apply { mkdirs() }
+            val memberNames = capture(*arCommand, "-t", slice.absolutePath)
+                .lineSequence()
+                .map(String::trim)
+                .filter { it.isNotEmpty() && !it.startsWith("__.SYMDEF") }
+                .toList()
+            val dupCounts = memberNames.groupingBy { it }.eachCount().filterValues { it > 1 }
             run(*arCommand, "-x", slice.absolutePath, cwd = objects)
-            objects.listFiles()
-                .orEmpty()
+            if (dupCounts.isNotEmpty() && !isFat) {
+                // GNU ar `-x` overwrites duplicate member basenames; re-extract each occurrence with `-xN`.
+                dupCounts.keys.forEach { File(objects, it).delete() }
+                for ((dupName, count) in dupCounts) {
+                    for (occurrence in 1..count) {
+                        val dupDir = File(objects, "dup_${occurrence}_${uniqueId++}").apply { mkdirs() }
+                        run(*arCommand, "-xN", occurrence.toString(), slice.absolutePath, dupName, cwd = dupDir)
+                    }
+                }
+            }
+            objects.walkTopDown()
                 .filter { it.isFile && !it.name.startsWith("__.SYMDEF") }
+                .sortedBy { it.absolutePath }
                 .forEach { objectFile ->
                     val digest = Base64.getEncoder().encodeToString(sha256.digest(objectFile.readBytes()))
-                    if (seen.add(digest)) members += objectFile
+                    if (seen.add(digest)) {
+                        // Give each deduplicated object a globally unique basename so `ar -crs` never
+                        // overwrites distinct objects sharing a filename (e.g., two SVGCanvas.o files).
+                        val uniqueFile = File(packedDir, "${uniqueId++}_${objectFile.name}")
+                        Files.move(objectFile.toPath(), uniqueFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                        members += uniqueFile
+                    }
                 }
         }
         return members
@@ -94,7 +125,9 @@ abstract class MergeStaticArchivesTask : DefaultTask() {
 
     private fun run(vararg args: String, cwd: File? = null) = execOperations.exec {
         commandLine(*args)
-        workingDir = cwd
+        if (cwd != null) {
+            workingDir = cwd
+        }
     }
     private fun capture(vararg args: String): String {
         val out = ByteArrayOutputStream()

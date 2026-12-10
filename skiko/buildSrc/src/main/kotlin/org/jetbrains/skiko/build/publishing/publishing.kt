@@ -106,6 +106,7 @@ fun SkikoProjectContext.declarePublications() {
         ctx.configureAwtPublicationConstraints()
     }
     ctx.configureAdditionalRuntimeLibrariesPublication()
+    ctx.configureNativeRuntimeJarPublications()
     ctx.configureWebPublication()
     ctx.configureAndroidPublication()
 
@@ -143,6 +144,12 @@ private fun SkikoPublishingContext.configurePublishingRepositories() {
                 credentials {
                     username = skiko.composeRepoUserName
                     password = skiko.composeRepoKey
+                }
+            }
+            skiko.localRepoDir?.let { localRepo ->
+                maven {
+                    name = "LocalM2"
+                    url = localRepo.toURI()
                 }
             }
         }
@@ -428,6 +435,22 @@ private fun SkikoPublishingContext.configureAwtPublicationConstraints() {
 private fun SkikoPublishingContext.configureAdditionalRuntimeLibrariesPublication() = publications {
     additionalRuntimeLibraries.forEach {
         it.registerMavenPublication(this, emptySourcesJar, pomNameForPublication)
+    }
+}
+
+private fun SkikoPublishingContext.configureNativeRuntimeJarPublications() = publications {
+    projectContext.allNativeRuntimeJars.forEach { (key, jarTask) ->
+        val (targetName, os, arch) = key
+        val pubName = "skiko${toTitleCase(targetName)}Runtime${toTitleCase(os.id)}${toTitleCase(arch.id)}"
+        create(pubName, MavenPublication::class.java) {
+            pomNameForPublication[name] =
+                "${skikoArtifacts.displayName} ${toTitleCase(targetName)} Runtime for ${os.name} ${arch.name}"
+            artifactId = skikoArtifacts.nativeRuntimeArtifactIdFor(targetName, os, arch)
+            project.afterEvaluate {
+                artifact(jarTask.map { it.archiveFile.get() })
+                artifact(emptySourcesJar)
+            }
+        }
     }
 }
 

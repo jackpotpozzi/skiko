@@ -411,6 +411,9 @@ SKIKO_EXPORT void skiko_initCallbacks(KOpaquePointer callBoolean, KOpaquePointer
     callNativePointerCallbackImpl = reinterpret_cast<SkikoCallNativePointerCallback>(callNativePointer);
     callVoidCallbackImpl = reinterpret_cast<SkikoCallVoidCallback>(callVoid);
     disposeCallbackImpl = reinterpret_cast<SkikoDisposeCallback>(dispose);
+#ifdef _WIN32
+    SkLoadICU();
+#endif
 }
 
 void disposeCallback(KInteropPointer cb) {

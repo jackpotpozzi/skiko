@@ -152,16 +152,15 @@ class TextLineTest {
             TextLine.make("☺️", font).use { emoji ->
                 assertContentEquals(shortArrayOf(smileGlyph), misc.glyphs)
                 if (kotlinBackend.isNotJs()) {
-                    // Skia m148 changed HarfBuzz variation-selector handling, and
-                    // `TextLine.make("☺️", FiraCode)` now shapes as two glyphs.
-                    // Exact variation-selector glyph IDs differ across native backends, but
-                    // these invariants are stable:
-                    // 1) the sequence produces two glyphs;
-                    // 2) first glyph differs from bare U+263A;
-                    // 3) second glyph is non-zero.
-                    assertEquals(2, emoji.glyphs.size)
+                    // Skia m148+ HarfBuzz variation-selector handling produces either:
+                    // - 1 glyph when the fallback emoji font maps (U+263A, U+FE0F) via cmap14 UVS
+                    //   (e.g., Windows 11 Segoe UI Emoji), or
+                    // - 2 glyphs (base emoji glyph + non-zero VS16 glyph) on other native backends.
+                    assertTrue(emoji.glyphs.size in 1..2, "Unexpected emoji glyphs: ${emoji.glyphs.contentToString()}")
                     assertNotEquals(misc.glyphs[0], emoji.glyphs[0])
-                    assertNotEquals(0, emoji.glyphs[1].toInt())
+                    if (emoji.glyphs.size == 2) {
+                        assertNotEquals(0, emoji.glyphs[1].toInt())
+                    }
                 } else { // TODO(karpovich): try with a FontMngr without fallbacks
                     assertTrue(emoji.glyphs.isNotEmpty())
                 }

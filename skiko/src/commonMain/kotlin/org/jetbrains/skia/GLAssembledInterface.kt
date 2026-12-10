@@ -1,6 +1,7 @@
 package org.jetbrains.skia
 
 import org.jetbrains.skia.impl.Library.Companion.staticLoad
+import org.jetbrains.skia.impl.Native.Companion.NullPointer
 import org.jetbrains.skia.impl.NativePointer
 import org.jetbrains.skia.impl.RefCnt
 import org.jetbrains.skia.impl.Stats
@@ -39,4 +40,9 @@ class GLAssembledInterface internal constructor(ptr: NativePointer) : RefCnt(ptr
     }
 }
 
+@ExternalSymbolName("org_jetbrains_skia_GLAssembledInterface__1nCreateFromNativePointers")
+// Needs ForceNativeThreadState: assembles an OpenGL interface by invoking the native GL proc loader and querying the
+// active OpenGL context.
+// Native call path: GrGLMakeAssembledInterface
+@ForceNativeThreadState
 private external fun _nCreateFromNativePointers(ctxPtr: NativePointer, fPtr: NativePointer): NativePointer

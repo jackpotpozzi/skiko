@@ -1,11 +1,10 @@
-#include <ganesh/mtl/GrMtlTypes.h>
-
 #include "ganesh/GrBackendSurface.h"
 #include "ganesh/GrDirectContext.h"
 #include "common.h"
 #include "ganesh/gl/GrGLDirectContext.h"
 #include "ganesh/gl/GrGLBackendSurface.h"
 #ifdef SK_METAL
+#include <ganesh/mtl/GrMtlTypes.h>
 #include "ganesh/mtl/GrMtlBackendSurface.h"
 #endif
 

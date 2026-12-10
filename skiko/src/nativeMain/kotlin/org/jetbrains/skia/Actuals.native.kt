@@ -32,6 +32,8 @@ actual class Matcher constructor(private val regex: Regex, private val input: Ch
 }
 
 private val LANG by lazy {
+    // Ensure Native.Companion.init -> skiko_initCallbacks -> SkLoadICU() has run before ICU calls.
+    org.jetbrains.skia.impl.Native.NullPointer
     val localeFromICU = uloc_getDefault()
     var length = 0
     val maxLength = 128

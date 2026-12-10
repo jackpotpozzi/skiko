@@ -54,6 +54,7 @@ class SkikoProjectContext(
     }
 
     val allJvmRuntimeJars = mutableMapOf<Pair<OS, Arch>, TaskProvider<Jar>>()
+    val allNativeRuntimeJars = mutableMapOf<Triple<String, OS, Arch>, TaskProvider<Jar>>()
 
     val projectPath: String = if (kind == SkikoModuleKind.CORE) ":" else ":${project.name}"
     val libBaseName: String = artifacts.artifactIdPrefix
@@ -238,8 +239,11 @@ val Project.supportNativeMac: Boolean
 val Project.supportNativeLinux: Boolean
     get() = supportAllNative || findProperty(SkikoGradleProperties.NATIVE_LINUX) == "true" || isInIdea
 
+val Project.supportNativeWindows: Boolean
+    get() = supportAllNative || findProperty(SkikoGradleProperties.NATIVE_WINDOWS) == "true" || isInIdea
+
 val Project.supportAnyNative: Boolean
-    get() = supportAllNative || supportAnyNativeIos || supportNativeMac || supportNativeLinux
+    get() = supportAllNative || supportAnyNativeIos || supportNativeMac || supportNativeLinux || supportNativeWindows
 
 val Project.supportWeb: Boolean
     get() = findProperty(SkikoGradleProperties.WASM_ENABLED) == "true" || isInIdea

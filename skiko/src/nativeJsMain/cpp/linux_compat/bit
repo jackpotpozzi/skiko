@@ -1,0 +1,72 @@
+#ifndef SKIKO_LINUX_COMPAT_BIT_H
+#define SKIKO_LINUX_COMPAT_BIT_H
+
+#include <cstdint>
+#include <limits>
+#include <type_traits>
+
+namespace std {
+
+template <typename T>
+constexpr typename enable_if<is_unsigned<T>::value, int>::type countl_zero(T x) noexcept {
+    constexpr int digits = numeric_limits<T>::digits;
+    if (x == 0) return digits;
+    if constexpr (sizeof(T) <= sizeof(unsigned int)) {
+        constexpr int diff = numeric_limits<unsigned int>::digits - digits;
+        return __builtin_clz(static_cast<unsigned int>(x)) - diff;
+    } else if constexpr (sizeof(T) <= sizeof(unsigned long)) {
+        constexpr int diff = numeric_limits<unsigned long>::digits - digits;
+        return __builtin_clzl(static_cast<unsigned long>(x)) - diff;
+    } else {
+        constexpr int diff = numeric_limits<unsigned long long>::digits - digits;
+        return __builtin_clzll(static_cast<unsigned long long>(x)) - diff;
+    }
+}
+
+template <typename T>
+constexpr typename enable_if<is_unsigned<T>::value, int>::type countr_zero(T x) noexcept {
+    constexpr int digits = numeric_limits<T>::digits;
+    if (x == 0) return digits;
+    if constexpr (sizeof(T) <= sizeof(unsigned int)) {
+        return __builtin_ctz(static_cast<unsigned int>(x));
+    } else if constexpr (sizeof(T) <= sizeof(unsigned long)) {
+        return __builtin_ctzl(static_cast<unsigned long>(x));
+    } else {
+        return __builtin_ctzll(static_cast<unsigned long long>(x));
+    }
+}
+
+template <typename T>
+constexpr typename enable_if<is_unsigned<T>::value, int>::type popcount(T x) noexcept {
+    if constexpr (sizeof(T) <= sizeof(unsigned int)) {
+        return __builtin_popcount(static_cast<unsigned int>(x));
+    } else if constexpr (sizeof(T) <= sizeof(unsigned long)) {
+        return __builtin_popcountl(static_cast<unsigned long>(x));
+    } else {
+        return __builtin_popcountll(static_cast<unsigned long long>(x));
+    }
+}
+
+template <typename T>
+constexpr typename enable_if<is_unsigned<T>::value, int>::type bit_width(T x) noexcept {
+    return numeric_limits<T>::digits - countl_zero(x);
+}
+
+template <typename T>
+constexpr typename enable_if<is_unsigned<T>::value, bool>::type has_single_bit(T x) noexcept {
+    return x != 0 && (x & (x - 1)) == 0;
+}
+
+template <typename To, typename From>
+constexpr typename enable_if<
+    sizeof(To) == sizeof(From) &&
+    is_trivially_copyable<From>::value &&
+    is_trivially_copyable<To>::value,
+    To
+>::type bit_cast(const From& src) noexcept {
+    return __builtin_bit_cast(To, src);
+}
+
+} // namespace std
+
+#endif // SKIKO_LINUX_COMPAT_BIT_H

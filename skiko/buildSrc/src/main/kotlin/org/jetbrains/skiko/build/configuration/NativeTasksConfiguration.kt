@@ -7,8 +7,10 @@ import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.attributes.Attribute
 import org.gradle.api.attributes.Usage
+import org.gradle.api.tasks.Copy
 import org.gradle.api.tasks.Exec
 import org.gradle.api.tasks.TaskProvider
+import org.gradle.api.tasks.bundling.Jar
 import org.gradle.kotlin.dsl.getByName
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.KotlinTarget
@@ -18,16 +20,22 @@ import org.jetbrains.skiko.build.context.SkikoModuleKind
 import org.jetbrains.skiko.build.context.SkikoProjectContext
 import org.jetbrains.skiko.build.context.registerOrGetSkiaDirProvider
 import org.jetbrains.skiko.build.cpp.CompileSkikoCppTask
+import org.jetbrains.skiko.build.cpp.GenerateWindowsImportLibTask
+import org.jetbrains.skiko.build.cpp.LinkSkikoTask
+import org.jetbrains.skiko.build.cpp.MergeStaticArchivesTask
 import org.jetbrains.skiko.build.cpp.PatchSkiaSymbolsTask
 import org.jetbrains.skiko.build.cpp.WriteCInteropDefFile
 import org.jetbrains.skiko.build.symbols.HideSkiaSymbolsTask
 import org.jetbrains.skiko.build.dependencies.TargetEnv
 import org.jetbrains.skiko.build.utils.Arch
 import org.jetbrains.skiko.build.utils.OS
+import org.jetbrains.skiko.build.utils.SkiaBuildType
 import org.jetbrains.skiko.build.utils.compilerForTarget
+import org.jetbrains.skiko.build.utils.dynamicLibExt
 import org.jetbrains.skiko.build.utils.hostArch
 import org.jetbrains.skiko.build.utils.isCompatibleWithHost
 import org.jetbrains.skiko.build.utils.joinToTitleCamelCase
+import org.jetbrains.skiko.build.utils.linkerForTarget
 import org.jetbrains.skiko.build.utils.mutableListOfLinkerOptions
 import org.jetbrains.skiko.build.utils.projectDirs
 import org.jetbrains.skiko.build.utils.registerSkikoTask
@@ -112,6 +120,38 @@ fun SkikoProjectContext.nativeSymbolSourcesFor(
             )
         }
     }
+}
+
+private fun findWindowsLlvmTool(toolName: String): String {
+    val pathEnv = System.getenv("PATH").orEmpty()
+    for (dir in pathEnv.split(File.pathSeparator)) {
+        if (dir.isBlank()) continue
+        val candidate = File(dir, toolName)
+        if (candidate.isFile) return candidate.absolutePath
+    }
+    val fallback = File("D:\\llvm_mingw\\bin", toolName)
+    if (fallback.isFile) return fallback.absolutePath
+    return toolName
+}
+
+private fun findKonanLinuxX64Toolchain(): Pair<File, File>? {
+    val konanRoot = File(
+        System.getenv("KONAN_DATA_DIR")?.takeIf { it.isNotBlank() }
+            ?: "${System.getProperty("user.home")}/.konan"
+    )
+    val depsDir = konanRoot.resolve("dependencies")
+    if (!depsDir.isDirectory) return null
+    val gccDir = depsDir.listFiles()
+        ?.filter { it.isDirectory && it.name.startsWith("x86_64-unknown-linux-gnu-gcc-") }
+        ?.maxByOrNull { it.name }
+        ?: return null
+    val llvmDir = depsDir.listFiles()
+        ?.filter { it.isDirectory && it.name.startsWith("llvm-") && it.resolve("bin/clang++").isFile }
+        ?.maxByOrNull { it.name }
+    val compilerBin = llvmDir?.resolve("bin/clang++")
+        ?: gccDir.resolve("bin/x86_64-unknown-linux-gnu-g++").takeIf { it.isFile }
+        ?: return null
+    return compilerBin to gccDir
 }
 
 fun SkikoProjectContext.compileNativeBridgesTask(
@@ -213,8 +253,46 @@ fun SkikoProjectContext.compileNativeBridgesTask(
                 // Add sysroot for ARM64 cross-compilation
                 if (arch == Arch.Arm64 && hostArch != Arch.Arm64) {
                     linuxFlags.add(0, "--sysroot=/opt/arm-gnu-toolchain/aarch64-none-linux-gnu/libc")
+                } else if (arch == Arch.X64) {
+                    // Prefer Kotlin/Native's bundled GCC 8.3 / glibc 2.19 sysroot so C++ bridges
+                    // do not emit newer libstdc++/glibc symbols absent from K/N's linker sysroot.
+                    findKonanLinuxX64Toolchain()?.let { (compilerBin, gccDir) ->
+                        compiler.set(compilerBin.absolutePath)
+                        val sysroot = gccDir.resolve("x86_64-unknown-linux-gnu/sysroot")
+                        if (compilerBin.name.contains("clang")) {
+                            linuxFlags.add(0, "--gcc-toolchain=${gccDir.absolutePath}")
+                            if (sysroot.isDirectory) {
+                                linuxFlags.add(1, "--sysroot=${sysroot.absolutePath}")
+                            }
+                        }
+                        val compatIncludeDir = project.rootProject.projectDir.resolve("src/nativeJsMain/cpp/linux_compat")
+                        if (compatIncludeDir.isDirectory) {
+                            linuxFlags.add("-idirafter")
+                            linuxFlags.add(compatIncludeDir.absolutePath)
+                        }
+                        linuxFlags.add("-idirafter")
+                        linuxFlags.add("/usr/include")
+                    }
                 }
                 flags.set(linuxFlags)
+            }
+            OS.Windows -> {
+                compiler.set(findWindowsLlvmTool(compilerForTarget(os, arch)))
+                includeHeadersNonRecursive(windowsSdkPaths.includeDirs)
+                includeHeadersNonRecursive(unpackedSkia.resolve("third_party/externals/angle2/include"))
+                includeHeadersNonRecursive(unpackedSkia.resolve("src/gpu"))
+                val targetArgs = if (arch == Arch.Arm64) arrayOf("/clang:--target=arm64-windows") else arrayOf()
+                flags.set(listOf(
+                    "/nologo",
+                    *buildType.winCompilerFlags,
+                    "/utf-8",
+                    "/GR-",
+                    "/FS",
+                    "/MT",
+                    *targetArgs,
+                    *skiaPreprocessorFlags(OS.Windows, buildType),
+                    "-DSKIKO_NATIVE_DLL_EXPORT",
+                ))
             }
             else -> throw GradleException("$os not yet supported")
         }
@@ -293,12 +371,124 @@ fun SkikoProjectContext.configureNativeTarget(
     val skiaBinDir = "$skiaDir/out/${buildType.id}-$targetString"
     val resolvedBinaryInputs = resolveBinaryInputs(os, arch, TargetEnv.NATIVE, skiaBinDir)
     val nativeArchives = resolvedBinaryInputs.staticArchivePaths.distinct()
-    val allLibraries = if (requiresSymbolPatching) {
-        nativeArchives.map { lib ->
+
+    if (os == OS.Windows) {
+        val crossCompileTask = compileNativeBridgesTask(os, arch, isUikitSim = isUikitSim)
+        val dllFileName = "$libBaseName-native-${os.id}-${arch.id}${os.dynamicLibExt}"
+        val linkDllTask = project.registerSkikoTask<LinkSkikoTask>("linkNativeBridges", os, arch) {
+            dependsOn(unzipper, crossCompileTask)
+            buildTargetOS.set(os)
+            buildTargetArch.set(arch)
+            buildVariant.set(buildType)
+            linker.set(findWindowsLlvmTool(linkerForTarget(os, arch)))
+            libOutputFileName.set(dllFileName)
+            libDirs.set(windowsSdkPaths.libDirs)
+            libFiles = project.files(nativeArchives)
+            objectFiles = project.fileTree(crossCompileTask.map { it.outDir.get() }) {
+                include("**/*.o")
+            }
+            val winFlags = mutableListOf(
+                "/NOLOGO",
+                "/DLL",
+                "/OPT:REF",
+                "/OPT:ICF",
+                "/EXPORT:uloc_getDefault_skiko",
+                "/EXPORT:uloc_toLanguageTag_skiko",
+                "Advapi32.lib",
+                "gdi32.lib",
+                "Dwmapi.lib",
+                "ole32.lib",
+                "Propsys.lib",
+                "shcore.lib",
+                "Shlwapi.lib",
+                "user32.lib",
+                "winmm.lib",
+                "opengl32.lib",
+                "d3d12.lib",
+                "d3dcompiler.lib",
+            )
+            if (buildType == SkiaBuildType.DEBUG) {
+                winFlags.add("/DEBUG")
+                winFlags.add("dxgi.lib")
+            }
+            winFlags.addAll(resolvedBinaryInputs.dynamicLibNames.map { "$it.lib" })
+            winFlags.addAll(resolvedBinaryInputs.linkFlags)
+            flags.set(winFlags)
+        }
+
+        val dllFileProvider = linkDllTask.map { it.outDir.get().asFile.resolve(dllFileName) }
+        val importLibDir = layout.buildDirectory.dir("nativeBridges/windows/$targetString")
+        val importLibFileName = "lib$libBaseName-native-${os.id}-${arch.id}.dll.a"
+        val defFileName = "$libBaseName-native-${os.id}-${arch.id}.def"
+
+        val generateImportLibTask = project.registerSkikoTask<GenerateWindowsImportLibTask>(
+            "generateWindowsImportLib",
+            os,
+            arch,
+        ) {
+            dependsOn(linkDllTask)
+            dllFile.set(layout.file(dllFileProvider))
+            dumpbinExecutable.set(provider { windowsSdkPaths.dumpbin.absolutePath })
+            dlltoolExecutable.set(findWindowsLlvmTool("llvm-dlltool.exe"))
+            targetArch.set(arch)
+            defFile.set(importLibDir.map { it.file(defFileName) })
+            importLibFile.set(importLibDir.map { it.file(importLibFileName) })
+        }
+
+        val importLibPath = importLibDir.get().file(importLibFileName).asFile.absolutePath
+
+        target.binaries.all {
+            freeCompilerArgs += listOf("-include-binary", importLibPath)
+            linkTaskProvider.configure {
+                dependsOn(generateImportLibTask)
+            }
+        }
+
+        target.compilations.all {
+            compilerOptions.configure {
+                freeCompilerArgs.addAll(listOf("-include-binary", importLibPath))
+            }
+            compileTaskProvider.configure {
+                dependsOn(generateImportLibTask)
+            }
+        }
+
+        val icuDatFile = File("$skiaBinDir/icudtl.dat")
+        val testBinary = target.binaries.getTest("DEBUG")
+        val stageTestRuntimeTask = project.registerSkikoTask<Copy>("stageNativeTestRuntime", os, arch) {
+            dependsOn(linkDllTask, unzipper, testBinary.linkTaskProvider)
+            from(dllFileProvider)
+            from(icuDatFile)
+            into(testBinary.outputDirectory)
+        }
+        project.tasks.matching { it.name == "${target.name}Test" }.configureEach {
+            dependsOn(stageTestRuntimeTask)
+        }
+
+        if (kind == SkikoModuleKind.CORE) {
+            val runtimeArtifactId = this@configureNativeTarget.artifacts.nativeRuntimeArtifactIdFor(target.name, os, arch)
+            val nativeRuntimeJar = project.registerSkikoTask<Jar>("skikoNativeRuntimeJar", os, arch) {
+                dependsOn(linkDllTask, unzipper)
+                archiveBaseName.set(runtimeArtifactId)
+                from(dllFileProvider)
+                from(icuDatFile)
+            }
+            allNativeRuntimeJars[Triple(target.name, os, arch)] = nativeRuntimeJar
+        }
+
+        return
+    }
+
+    val mergedLinuxArchiveFile = layout.buildDirectory.file(
+        "nativeBridges/merged/$targetString/${if (kind == SkikoModuleKind.CORE) "libskia_static.a" else "lib${libBaseName}_static.a"}"
+    )
+
+    val allLibraries = when {
+        requiresSymbolPatching -> nativeArchives.map { lib ->
             "${patchedLibsDir.absolutePath}/${File(lib).name}"
         } + "${patchedLibsDir.absolutePath}/$nativeBridgesLibPrefix-$targetString.a"
-    } else {
-        nativeArchives + bridgesLibraryPath
+        os == OS.Linux -> listOf(mergedLinuxArchiveFile.get().asFile.absolutePath)
+        else -> nativeArchives + bridgesLibraryPath
     }
 
     val hiddenSymbolsFile = layout.buildDirectory.file(
@@ -349,13 +539,12 @@ fun SkikoProjectContext.configureNativeTarget(
             ))
         }
         OS.Linux -> {
-            val options = mutableListOf(
+            val cinteropLinkerOpts = listOf(
                 "-L/usr/lib64",
                 "-L/usr/lib/${if (arch == Arch.Arm64) "aarch64" else "x86_64"}-linux-gnu",
-            )
-            options.addAll(resolvedBinaryInputs.directStaticArchivePaths)
-            options.addAll(resolvedBinaryInputs.dynamicLibNames.map { "-l$it" })
-            options.addAll(resolvedBinaryInputs.linkFlags)
+            ) + resolvedBinaryInputs.dynamicLibNames.map { "-l$it" } + resolvedBinaryInputs.linkFlags
+            configureCinterop(cinteropName, os, arch, target, targetString, cinteropLinkerOpts)
+            val options = cinteropLinkerOpts.toMutableList()
             // When cross-compiling for ARM64 from x64, use the ARM toolchain sysroot
             if (arch == Arch.Arm64 && hostArch != Arch.Arm64) {
                 // ARM GNU toolchain sysroot paths
@@ -421,32 +610,43 @@ fun SkikoProjectContext.configureNativeTarget(
     }
 
     // For iOS/tvOS: patch all Skia + skiko-bridge symbols after linking.
-    val compilationDependency = if (requiresSymbolPatching) {
-        val patchActionName = "patchSkikoSymbols".withSuffix(isUikitSim = isUikitSim)
-        val coreSymbolSources = if (kind == SkikoModuleKind.EXTENSION && dependsOnCore) {
-            val symbolSources = coreNativeSymbolSourcesFor?.invoke(os, arch, isUikitSim)
-                ?: error("Core native symbol sources must be configured for $os $arch")
-            files(symbolSources)
-        } else {
-            null
-        }
-        project.registerSkikoTask<PatchSkiaSymbolsTask>(patchActionName, os, arch) {
-            dependsOn(unzipper)
-            dependsOn(linkTask)
-            if (coreSymbolSources != null) {
-                dependsOn(coreSymbolSources)
+    // For Linux: merge all static archives + native bridges into one libskia_static.a archive.
+    val compilationDependency = when {
+        requiresSymbolPatching -> {
+            val patchActionName = "patchSkikoSymbols".withSuffix(isUikitSim = isUikitSim)
+            val coreSymbolSources = if (kind == SkikoModuleKind.EXTENSION && dependsOnCore) {
+                val symbolSources = coreNativeSymbolSourcesFor?.invoke(os, arch, isUikitSim)
+                    ?: error("Core native symbol sources must be configured for $os $arch")
+                files(symbolSources)
+            } else {
+                null
             }
-            skiaLibs.set(nativeArchives.map { File(it) })
-            symbolSourceLibs.set(coreSymbolSources ?: project.files())
-            skikoBridge.set(File(bridgesLibraryPath))
-            outputDir.set(patchedLibsDir)
-        }.also { patchTask ->
-            if (kind == SkikoModuleKind.CORE) {
-                configureNativeSymbolSourcesElements(os, arch, isUikitSim, nativeArchives + bridgesLibraryPath, patchTask)
+            project.registerSkikoTask<PatchSkiaSymbolsTask>(patchActionName, os, arch) {
+                dependsOn(unzipper)
+                dependsOn(linkTask)
+                if (coreSymbolSources != null) {
+                    dependsOn(coreSymbolSources)
+                }
+                skiaLibs.set(nativeArchives.map { File(it) })
+                symbolSourceLibs.set(coreSymbolSources ?: project.files())
+                skikoBridge.set(File(bridgesLibraryPath))
+                outputDir.set(patchedLibsDir)
+            }.also { patchTask ->
+                if (kind == SkikoModuleKind.CORE) {
+                    configureNativeSymbolSourcesElements(os, arch, isUikitSim, nativeArchives + bridgesLibraryPath, patchTask)
+                }
             }
         }
-    } else {
-        linkTask
+        os == OS.Linux -> {
+            project.registerSkikoTask<MergeStaticArchivesTask>("mergeStaticArchives", os, arch) {
+                dependsOn(unzipper)
+                dependsOn(linkTask)
+                targetOs.set(os)
+                archives.set(nativeArchives.map { File(it) } + File(bridgesLibraryPath))
+                output.set(mergedLinuxArchiveFile)
+            }
+        }
+        else -> linkTask
     }
 
     hideSkiaSymbols.configure {

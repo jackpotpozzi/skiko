@@ -38,6 +38,10 @@ val skikoSourceSetHierarchyTemplate = KotlinHierarchyTemplate {
                 withLinux()
             }
 
+            group("mingw") {
+                withMingw()
+            }
+
             group("darwin") {
                 group("uikit") {
                     group("tvos")

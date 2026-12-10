@@ -18,6 +18,7 @@ import org.jetbrains.skiko.build.context.supportNativeMac
 import org.jetbrains.skiko.build.context.supportNativeTvosArm64
 import org.jetbrains.skiko.build.context.supportNativeTvosSimulatorArm64
 import org.jetbrains.skiko.build.context.supportNativeTvosX64
+import org.jetbrains.skiko.build.context.supportNativeWindows
 import org.jetbrains.skiko.build.context.supportWeb
 import org.jetbrains.skiko.build.utils.skikoKotlinApiVersion
 import org.jetbrains.skiko.build.utils.skikoKotlinLanguageVersion
@@ -82,6 +83,9 @@ kotlin {
     if (supportNativeLinux) {
         linuxX64()
         linuxArm64()
+    }
+    if (supportNativeWindows) {
+        mingwX64()
     }
     if (supportNativeIosArm64) {
         iosArm64()

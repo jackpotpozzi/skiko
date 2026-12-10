@@ -129,8 +129,9 @@ private external fun _nMakeGL(width: Int, height: Int, sampleCnt: Int, stencilBi
 private external fun _nMakeMetal(width: Int, height: Int, texturePtr: NativePointer): NativePointer
 
 @ExternalSymbolName("BackendRenderTarget_MakeDirect3D")
-// No ForceNativeThreadState: returns 0 because the Direct3D body is compiled out on every Kotlin/Native target, so it
-// is short and cannot block.
+// Needs ForceNativeThreadState: wraps a Direct3D 12 texture resource and retains it via COM AddRef.
+// Native call path: GrBackendRenderTargets::MakeD3D
+@ForceNativeThreadState
 private external fun _nMakeDirect3D(
     width: Int,
     height: Int,

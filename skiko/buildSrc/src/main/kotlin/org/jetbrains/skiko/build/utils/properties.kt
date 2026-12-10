@@ -141,10 +141,14 @@ class SkikoProperties(private val myProject: Project) {
     val isTeamcityCIBuild: Boolean
         get() = myProject.hasProperty("teamcity")
 
-    val baseDeployVersion: String = myProject.property("deploy.version") as String
+    val explicitSkikoVersion: String?
+        get() = myProject.findProperty("skiko.version")?.toString()?.takeIf { it.isNotBlank() }
+
+    val baseDeployVersion: String = explicitSkikoVersion ?: (myProject.property("deploy.version") as String)
 
     val deployVersion: String
         get() {
+            explicitSkikoVersion?.let { return it }
             val main = if (isRelease) baseDeployVersion else "$baseDeployVersion-SNAPSHOT"
             var metadata = if (buildType == SkiaBuildType.DEBUG) "+debug" else ""
             metadata += if (isWasmBuildWithProfiling) "+profiling" else ""
@@ -235,6 +239,13 @@ class SkikoProperties(private val myProject: Project) {
     val composeRepoUrl: String
         get() = System.getenv("COMPOSE_REPO_URL") ?: "https://packages.jetbrains.team/maven/p/cmp/dev"
 
+    val localRepoDir: File?
+        get() = (
+            myProject.findProperty("skiko.localRepo")?.toString()
+                ?: System.getenv("COMPOSE_NATIVE_LOCAL_REPO")
+                ?: System.getenv("LOCAL_M2")
+            )?.takeIf { it.isNotBlank() }?.let { File(it) }
+
     val composeRepoUserName: String
         get() = System.getenv("COMPOSE_REPO_USERNAME") ?: ""
 
@@ -293,6 +304,7 @@ object SkikoGradleProperties {
     const val NATIVE_TVOS_X64 = "skiko.native.tvos.x64.enabled"
     const val NATIVE_MAC = "skiko.native.mac.enabled"
     const val NATIVE_LINUX = "skiko.native.linux.enabled"
+    const val NATIVE_WINDOWS = "skiko.native.windows.enabled"
 }
 
 class SkikoArtifacts(
@@ -322,6 +334,8 @@ class SkikoArtifacts(
     // See https://youtrack.jetbrains.com/issue/KT-50001.
     fun nativeArtifactIdFor(os: OS, arch: Arch, isUikitSim: Boolean = false) =
         "$artifactIdPrefix-${os.id + if (isUikitSim) "simulator" else ""}${arch.id}"
+    fun nativeRuntimeArtifactIdFor(targetName: String, os: OS, arch: Arch) =
+        "$artifactIdPrefix-${targetName.lowercase()}-runtime-${targetId(os, arch)}"
 
     companion object {
         const val DEFAULT_ARTIFACT_ID_PREFIX = "skiko"

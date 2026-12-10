@@ -45,6 +45,7 @@ import org.jetbrains.skiko.build.context.supportNativeMac
 import org.jetbrains.skiko.build.context.supportNativeTvosArm64
 import org.jetbrains.skiko.build.context.supportNativeTvosSimulatorArm64
 import org.jetbrains.skiko.build.context.supportNativeTvosX64
+import org.jetbrains.skiko.build.context.supportNativeWindows
 import org.jetbrains.skiko.build.context.supportWeb
 import org.jetbrains.skiko.build.context.wasmJsTest
 import org.jetbrains.skiko.build.context.webMainSourceSet
@@ -157,12 +158,8 @@ val coreDependencies: SkikoDependencyScope.() -> Unit = {
             }
         }
         native {
-            staticSkiaLibs(
-                "piex",
-                "dng_sdk",
-            )
-
             linux {
+                staticSkiaLibs("piex", "dng_sdk")
                 // Hack to fix problem with linker not always finding certain declarations.
                 directStaticSkiaLibs(
                     "skshaper",
@@ -175,7 +172,12 @@ val coreDependencies: SkikoDependencyScope.() -> Unit = {
                 arm64 { dynamicSystemLibs("EGL") }
             }
 
+            windows {
+                staticSkiaLibs("d3d12allocator", "raw_ptr", "allocator_core", "allocator_base")
+            }
+
             macos {
+                staticSkiaLibs("piex", "dng_sdk")
                 frameworks(
                     "Metal",
                     "CoreGraphics",
@@ -185,6 +187,7 @@ val coreDependencies: SkikoDependencyScope.() -> Unit = {
             }
 
             ios {
+                staticSkiaLibs("piex", "dng_sdk")
                 frameworks(
                     "Metal",
                     "CoreGraphics",
@@ -194,6 +197,7 @@ val coreDependencies: SkikoDependencyScope.() -> Unit = {
             }
 
             tvos {
+                staticSkiaLibs("piex", "dng_sdk")
                 frameworks(
                     "Metal",
                     "CoreGraphics",
@@ -337,6 +341,9 @@ kotlin {
     if (supportNativeLinux) {
         skikoProjectContext.configureNativeTarget(OS.Linux, Arch.X64, linuxX64())
         skikoProjectContext.configureNativeTarget(OS.Linux, Arch.Arm64, linuxArm64())
+    }
+    if (supportNativeWindows) {
+        skikoProjectContext.configureNativeTarget(OS.Windows, Arch.X64, mingwX64())
     }
     if (supportNativeIosArm64) {
         skikoProjectContext.configureNativeTarget(OS.IOS, Arch.Arm64, iosArm64())

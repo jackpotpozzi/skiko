@@ -17,6 +17,22 @@ class DirectContext internal constructor(ptr: NativePointer, managed: Boolean = 
             return DirectContext(ptr)
         }
 
+        /**
+         * Creates OpenGL [DirectContext] using the provided interface.
+         * This allows usage of different OpenGL interfaces (e.g., EGL).
+         *
+         * There must be a current OpenGL context set (i.e., by calling `eglMakeCurrent` before this), otherwise
+         * this function will fail.
+         * For more information refer to skia `GrGLMakeAssembledInterface` function.
+         */
+        fun makeGLWithInterface(assembledInterface: GLAssembledInterface): DirectContext {
+            if (assembledInterface._ptr == NullPointer) throw RenderException("Interface pointer must not be null")
+            Stats.onNativeCall()
+            val ptr = _nMakeGLWithInterface(assembledInterface._ptr)
+            if (ptr == NullPointer) throw RenderException("Can't create OpenGL DirectContext with provided interface")
+            return DirectContext(ptr)
+        }
+
         fun makeMetal(devicePtr: NativePointer, queuePtr: NativePointer): DirectContext {
             Stats.onNativeCall()
             return DirectContext(_nMakeMetal(devicePtr, queuePtr))
@@ -237,6 +253,12 @@ private external fun DirectContext_nSetResourceCacheLimit(ptr: NativePointer, ma
 // Native call path: GrDirectContexts::MakeGL -> GrGLGpu::Make
 @ForceNativeThreadState
 private external fun _nMakeGL(): NativePointer
+
+@ExternalSymbolName("org_jetbrains_skia_DirectContext__1nMakeGLWithInterface")
+// Needs ForceNativeThreadState: creates a GPU context and queries OpenGL capabilities via the supplied interface.
+// Native call path: GrDirectContexts::MakeGL -> GrGLGpu::Make
+@ForceNativeThreadState
+private external fun _nMakeGLWithInterface(interfacePtr: NativePointer): NativePointer
 
 @ExternalSymbolName("org_jetbrains_skia_DirectContext__1nMakeMetal")
 // Needs ForceNativeThreadState: creates a GPU context and queries the Metal device, which calls Metal.
