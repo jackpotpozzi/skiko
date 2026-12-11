@@ -153,10 +153,30 @@ SKIKO_EXPORT KBoolean org_jetbrains_skia_Bitmap__1nInstallPixels
                                             static_cast<SkAlphaType>(alphaType),
                                             sk_ref_sp<SkColorSpace>(colorSpace));
 
-  KNativePointer copyPtr = malloc(pixelsLen);
-  void* copy = memcpy(copyPtr, pixelsArr, pixelsLen);
+  if (rowBytes < 0 || pixelsLen < 0) {
+      instance->reset();
+      return false;
+  }
+  if (pixelsArr == nullptr) {
+      return instance->installPixels(imageInfo, nullptr, static_cast<size_t>(rowBytes), nullptr, nullptr);
+  }
+  size_t requiredSize = imageInfo.computeByteSize(static_cast<size_t>(rowBytes));
+  if (SkImageInfo::ByteSizeOverflowed(requiredSize) || static_cast<size_t>(pixelsLen) < requiredSize) {
+      instance->reset();
+      return false;
+  }
+  if (pixelsLen == 0) {
+      return instance->installPixels(imageInfo, nullptr, static_cast<size_t>(rowBytes), nullptr, nullptr);
+  }
 
-  return instance->installPixels(imageInfo, copy, rowBytes, deletePixelsBytes, nullptr);
+  void* copyPtr = malloc(static_cast<size_t>(pixelsLen));
+  if (copyPtr == nullptr) {
+      instance->reset();
+      return false;
+  }
+  memcpy(copyPtr, pixelsArr, static_cast<size_t>(pixelsLen));
+
+  return instance->installPixels(imageInfo, copyPtr, static_cast<size_t>(rowBytes), deletePixelsBytes, nullptr);
 }
 
 // Currently for web only:
@@ -183,7 +203,9 @@ SKIKO_EXPORT KNativePointer org_jetbrains_skia_Bitmap__1nGetPixelRef
   (KNativePointer ptr) {
     SkBitmap* instance = reinterpret_cast<SkBitmap*>((ptr));
     SkPixelRef* pixelRef = instance->pixelRef();
-    pixelRef->ref();
+    if (pixelRef != nullptr) {
+        pixelRef->ref();
+    }
     return reinterpret_cast<KNativePointer>(pixelRef);
 }
 

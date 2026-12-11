@@ -1,5 +1,7 @@
 #include "common.h"
 #include "src/core/SkUTF.h"
+#include "include/core/SkBlendMode.h"
+#include "include/codec/SkCodecAnimation.h"
 #include "include/core/SkImageInfo.h"
 #include "TextStyle.h"
 #include <stdio.h>
@@ -287,6 +289,16 @@ namespace skija {
     }
 
     namespace AnimationFrameInfo {
+        static SkBlendMode toSkBlendMode(SkCodecAnimation::Blend blend) {
+            switch (blend) {
+                case SkCodecAnimation::Blend::kSrcOver:
+                    return SkBlendMode::kSrcOver;
+                case SkCodecAnimation::Blend::kSrc:
+                    return SkBlendMode::kSrc;
+            }
+            return SkBlendMode::kSrcOver;
+        }
+
         static void copyToInteropAtIndex(const SkCodec::FrameInfo& info, KInt* repr, size_t index) {
             repr += (index * 11);
             repr[0] = info.fRequiredFrame;
@@ -295,7 +307,7 @@ namespace skija {
             repr[3] = static_cast<KInt>(info.fAlphaType);
             repr[4] = static_cast<KInt>(info.fHasAlphaWithinBounds);
             repr[5] = static_cast<KInt>(info.fDisposalMethod);
-            repr[6] = static_cast<KInt>(info.fBlend);
+            repr[6] = static_cast<KInt>(toSkBlendMode(info.fBlend));
             repr[7] = info.fFrameRect.left();
             repr[8] = info.fFrameRect.top();
             repr[9] = info.fFrameRect.right();

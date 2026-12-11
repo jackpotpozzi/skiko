@@ -18,9 +18,12 @@ SKIKO_EXPORT KInt org_jetbrains_skia_Data__1nSize
 
 SKIKO_EXPORT void org_jetbrains_skia_Data__1nBytes
   (KNativePointer ptr, int offset, int length, KByte* destBytes) {
+    if (destBytes == nullptr || length <= 0) {
+        return;
+    }
     SkData* instance = reinterpret_cast<SkData*>(ptr);
     const KByte* source = reinterpret_cast<const KByte*>(instance->bytes() + offset);
-    memcpy(destBytes, source, length);
+    memcpy(destBytes, source, static_cast<size_t>(length));
 }
 
 SKIKO_EXPORT KBoolean org_jetbrains_skia_Data__1nEquals
@@ -32,11 +35,11 @@ SKIKO_EXPORT KBoolean org_jetbrains_skia_Data__1nEquals
 
 SKIKO_EXPORT KNativePointer org_jetbrains_skia_Data__1nMakeFromBytes
   (KByte* bytesArray, KInt offset, KInt length) {
-    KByte* bytes = reinterpret_cast<KByte*>(malloc(length));
-    if (!bytes) return 0;
-    memcpy(bytes, bytesArray + offset, length);
-    SkData* instance = SkData::MakeFromMalloc(bytes, length).release();
-    return instance;
+    if (bytesArray == nullptr || length <= 0) {
+        return reinterpret_cast<KNativePointer>(SkData::MakeEmpty().release());
+    }
+    SkData* instance = SkData::MakeWithCopy(bytesArray + offset, static_cast<size_t>(length)).release();
+    return reinterpret_cast<KNativePointer>(instance);
 }
 
 SKIKO_EXPORT KNativePointer org_jetbrains_skia_Data__1nMakeWithoutCopy

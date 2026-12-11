@@ -32,6 +32,8 @@ class Codec internal constructor(ptr: NativePointer) : Managed(ptr, _FinalizerHo
                 7 -> throw UnsupportedOperationException("Could not rewind: Fulfilling this request requires rewinding the input, which is not supported for this input")
                 8 -> throw RuntimeException("Internal error")
                 9 -> throw UnsupportedOperationException("Unimplemented: This method is not implemented by this codec")
+                10 -> throw RuntimeException("Out of memory")
+                else -> if (result != 0) throw RuntimeException("Codec error: $result")
             }
         }
 
@@ -314,14 +316,16 @@ class Codec internal constructor(ptr: NativePointer) : Managed(ptr, _FinalizerHo
         get() = try {
             Stats.onNativeCall()
             val buffer = _nGetFramesInfo(_ptr)
-            val size = FramesInfo_nGetSize(buffer)
-            if (size > 0) {
-                AnimationFrameInfo.fromInteropArrayPointer(size) {
-                    FramesInfo_nGetInfos(buffer, it)
+            try {
+                val size = FramesInfo_nGetSize(buffer)
+                if (size > 0) {
+                    AnimationFrameInfo.fromInteropArrayPointer(size) {
+                        FramesInfo_nGetInfos(buffer, it)
+                    }
+                } else {
+                    arrayOf()
                 }
-            } else {
-                arrayOf()
-            }.also {
+            } finally {
                 FramesInfo_nDelete(buffer)
             }
         } finally {

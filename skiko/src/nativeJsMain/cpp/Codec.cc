@@ -54,6 +54,9 @@ SKIKO_EXPORT KInt org_jetbrains_skia_Codec__1nReadPixels
   (KNativePointer ptr, KNativePointer bitmapPtr, KInt frame, KInt priorFrame) {
     SkCodec* instance = reinterpret_cast<SkCodec*>((ptr));
     SkBitmap* bitmap = reinterpret_cast<SkBitmap*>((bitmapPtr));
+    if (bitmap == nullptr) {
+        return static_cast<KInt>(SkCodec::kInvalidParameters);
+    }
     SkCodec::Options opts;
     opts.fFrameIndex = frame;
     opts.fPriorFrame = priorFrame;

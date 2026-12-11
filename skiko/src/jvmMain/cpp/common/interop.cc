@@ -194,6 +194,15 @@ namespace skija {
         }
 
         void copyToInteropAtIndex(JNIEnv* env, const SkCodec::FrameInfo& info, jintArray dst, jsize index) {
+            SkBlendMode blend = SkBlendMode::kSrcOver;
+            switch (info.fBlend) {
+                case SkCodecAnimation::Blend::kSrcOver:
+                    blend = SkBlendMode::kSrcOver;
+                    break;
+                case SkCodecAnimation::Blend::kSrc:
+                    blend = SkBlendMode::kSrc;
+                    break;
+            }
             jint repr[11] {
                     info.fRequiredFrame,
                     info.fDuration,
@@ -201,7 +210,7 @@ namespace skija {
                     static_cast<jint>(info.fAlphaType),
                     static_cast<jint>(info.fHasAlphaWithinBounds),
                     static_cast<jint>(info.fDisposalMethod),
-                    static_cast<jint>(info.fBlend),
+                    static_cast<jint>(blend),
                     info.fFrameRect.left(),
                     info.fFrameRect.top(),
                     info.fFrameRect.right(),

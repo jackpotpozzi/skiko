@@ -14,6 +14,9 @@
 
 SKIKO_EXPORT KNativePointer org_jetbrains_skia_Image__1nMakeRaster
   (KInt width, KInt height, KInt colorType, KInt alphaType, KNativePointer colorSpacePtr, KByte* bytesArr, KInt rowBytes) {
+    if (bytesArr == nullptr || rowBytes < 0) {
+        return nullptr;
+    }
     SkColorSpace* colorSpace = reinterpret_cast<SkColorSpace*>(colorSpacePtr);
     SkImageInfo imageInfo = SkImageInfo::Make(width,
                                               height,
@@ -55,7 +58,10 @@ SKIKO_EXPORT KNativePointer org_jetbrains_skia_Image__1nMakeFromPixmap
 
 SKIKO_EXPORT KNativePointer org_jetbrains_skia_Image__1nMakeFromEncoded
   (KByte* encodedArray, KInt encodedLen) {
-    sk_sp<SkData> encodedData = SkData::MakeWithCopy(encodedArray, encodedLen);
+    if (encodedArray == nullptr || encodedLen <= 0) {
+        return nullptr;
+    }
+    sk_sp<SkData> encodedData = SkData::MakeWithCopy(encodedArray, static_cast<size_t>(encodedLen));
     sk_sp<SkImage> image = SkImages::DeferredFromEncodedData(encodedData);
     return reinterpret_cast<KNativePointer>(image.release());
 }
