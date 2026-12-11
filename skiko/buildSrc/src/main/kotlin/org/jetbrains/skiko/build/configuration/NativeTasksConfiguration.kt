@@ -298,6 +298,7 @@ fun SkikoProjectContext.compileNativeBridgesTask(
         }
 
         val srcDirs = projectDirs("src/commonMain/cpp/common", "src/nativeNativeJs/cpp", "src/nativeJsMain/cpp") +
+                (if (os == OS.Windows) projectDirs("src/mingwMain/cpp") else emptyList()) +
                 if (skiko.includeTestHelpers) projectDirs("src/nativeJsTest/cpp") else emptyList()
         sourceRoots.set(srcDirs)
 
@@ -406,10 +407,10 @@ fun SkikoProjectContext.configureNativeTarget(
                 "opengl32.lib",
                 "d3d12.lib",
                 "d3dcompiler.lib",
+                "dxgi.lib",
             )
             if (buildType == SkiaBuildType.DEBUG) {
                 winFlags.add("/DEBUG")
-                winFlags.add("dxgi.lib")
             }
             winFlags.addAll(resolvedBinaryInputs.dynamicLibNames.map { "$it.lib" })
             winFlags.addAll(resolvedBinaryInputs.linkFlags)
