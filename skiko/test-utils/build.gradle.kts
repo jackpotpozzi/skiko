@@ -77,7 +77,6 @@ kotlin {
     }
 
     if (supportNativeMac) {
-        macosX64()
         macosArm64()
     }
     if (supportNativeLinux) {
@@ -101,9 +100,6 @@ kotlin {
     }
     if (supportNativeTvosSimulatorArm64) {
         tvosSimulatorArm64()
-    }
-    if (supportNativeTvosX64) {
-        tvosX64()
     }
 
     sourceSets.commonMain.dependencies {

@@ -126,7 +126,6 @@ kotlin.run {
         }
 
     if (supportNativeMac) {
-        graphiteProjectContext.configureNativeTarget(OS.MacOS, Arch.X64, macosX64(), ::coreNativeSymbolSources)
         graphiteProjectContext.configureNativeTarget(OS.MacOS, Arch.Arm64, macosArm64(), ::coreNativeSymbolSources)
     }
     if (supportNativeIosArm64) {
@@ -143,9 +142,6 @@ kotlin.run {
     }
     if (supportNativeTvosSimulatorArm64) {
         graphiteProjectContext.configureNativeTarget(OS.TVOS, Arch.Arm64, tvosSimulatorArm64(), ::coreNativeSymbolSources)
-    }
-    if (supportNativeTvosX64) {
-        graphiteProjectContext.configureNativeTarget(OS.TVOS, Arch.X64, tvosX64(), ::coreNativeSymbolSources)
     }
 
     sourceSets.commonMain.dependencies {

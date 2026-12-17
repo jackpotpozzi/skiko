@@ -192,7 +192,6 @@ kotlin {
         }
 
     if (supportNativeMac) {
-        skikoSkottieProjectContext.configureNativeTarget(OS.MacOS, Arch.X64, macosX64(), ::coreNativeSymbolSources)
         skikoSkottieProjectContext.configureNativeTarget(OS.MacOS, Arch.Arm64, macosArm64(), ::coreNativeSymbolSources)
     }
 
@@ -219,10 +218,6 @@ kotlin {
 
     if (supportNativeTvosSimulatorArm64) {
         skikoSkottieProjectContext.configureNativeTarget(OS.TVOS, Arch.Arm64, tvosSimulatorArm64(), ::coreNativeSymbolSources)
-    }
-
-    if (supportNativeTvosX64) {
-        skikoSkottieProjectContext.configureNativeTarget(OS.TVOS, Arch.X64, tvosX64(), ::coreNativeSymbolSources)
     }
 
     sourceSets.commonMain.dependencies {

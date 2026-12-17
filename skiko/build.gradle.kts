@@ -336,7 +336,7 @@ kotlin {
     }
 
     if (supportNativeMac) {
-        skikoProjectContext.configureNativeTarget(OS.MacOS, Arch.X64, macosX64())
+        // Kotlin 2.5.0 dropped macosX64 target support.
         skikoProjectContext.configureNativeTarget(OS.MacOS, Arch.Arm64, macosArm64())
     }
     if (supportNativeLinux) {
@@ -360,9 +360,6 @@ kotlin {
     }
     if (supportNativeTvosSimulatorArm64) {
         skikoProjectContext.configureNativeTarget(OS.TVOS, Arch.Arm64, tvosSimulatorArm64())
-    }
-    if (supportNativeTvosX64) {
-        skikoProjectContext.configureNativeTarget(OS.TVOS, Arch.X64, tvosX64())
     }
 
     sourceSets.commonMain.dependencies {
