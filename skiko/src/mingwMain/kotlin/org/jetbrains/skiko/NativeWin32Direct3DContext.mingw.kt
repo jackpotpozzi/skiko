@@ -625,3 +625,51 @@ private external fun _nReleaseResourcesAndAbandonContext(directContextPtr: Nativ
 @ExternalSymbolName("org_jetbrains_skiko_Win32Direct3D__1nIsContextDeviceLost")
 // No ForceNativeThreadState: checks GrDirectContext::isDeviceLost status without blocking.
 private external fun _nIsContextDeviceLost(directContextPtr: NativePointer): Boolean
+
+@ExternalSymbolName("org_jetbrains_skiko_Win32Direct3D__1nGetPsoCacheStats")
+// No ForceNativeThreadState: reads atomic PSO cache telemetry counters without blocking.
+private external fun _nGetPsoCacheStats(outCountsPtr: InteropPointer)
+
+@ExternalSymbolName("org_jetbrains_skiko_Win32Direct3D__1nResetPsoCacheStats")
+// No ForceNativeThreadState: resets atomic PSO cache telemetry counters without blocking.
+private external fun _nResetPsoCacheStats()
+
+@ExternalSymbolName("org_jetbrains_skiko_Win32Direct3D__1nDrainShaderCacheWrites")
+// Needs ForceNativeThreadState: blocks until background shader/PSO cache disk writes finish.
+@ForceNativeThreadState
+private external fun _nDrainShaderCacheWrites()
+
+internal data class Win32D3DPsoCacheStats(
+    val hits: Long,
+    val misses: Long,
+    val stores: Long,
+    val saves: Long,
+    val loadErrors: Long,
+    val discards: Long,
+)
+
+internal fun getWin32D3DPsoCacheStats(): Win32D3DPsoCacheStats {
+    Library.staticLoad()
+    val counts = IntArray(6)
+    interopScope {
+        _nGetPsoCacheStats(toInteropForResult(counts))
+    }
+    return Win32D3DPsoCacheStats(
+        hits = counts[0].toLong(),
+        misses = counts[1].toLong(),
+        stores = counts[2].toLong(),
+        saves = counts[3].toLong(),
+        loadErrors = counts[4].toLong(),
+        discards = counts[5].toLong(),
+    )
+}
+
+internal fun resetWin32D3DPsoCacheStats() {
+    Library.staticLoad()
+    _nResetPsoCacheStats()
+}
+
+internal fun drainWin32ShaderCacheWrites() {
+    Library.staticLoad()
+    _nDrainShaderCacheWrites()
+}

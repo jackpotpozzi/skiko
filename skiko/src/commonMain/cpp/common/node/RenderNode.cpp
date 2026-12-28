@@ -363,6 +363,17 @@ void RenderNode::onDraw(SkCanvas* canvas) {
     // relayed to the observers again.
     this->observersNotified = false;
 
+    const bool shadowHidden = this->shadowElevation <= 0.0f || this->alpha <= 0.0f;
+    const bool layerTransparent = this->layerPaint
+        ? (this->layerPaint->getAlphaf() <= 0.0f &&
+           this->layerPaint->isSrcOver() &&
+           this->layerPaint->getColorFilter() == nullptr &&
+           this->layerPaint->getImageFilter() == nullptr)
+        : (this->alpha <= 0.0f);
+    if (shadowHidden && layerTransparent) {
+        return;
+    }
+
     canvas->translate(this->bounds.left(), this->bounds.top());
     if (!this->matrixIdentity) {
         canvas->concat(this->transformMatrix);

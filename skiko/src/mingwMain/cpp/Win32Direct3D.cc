@@ -2,6 +2,8 @@
 
 #if defined(SK_BUILD_FOR_WIN) && defined(SK_DIRECT3D)
 
+#include "Win32D3DPsoCache.hh"
+#include "Win32ShaderCacheCommon.hh"
 #include "ganesh/GrDirectContext.h"
 #include "SkSurface.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
@@ -25,7 +27,7 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
-constexpr uint32_t kBufferCount = 2;
+constexpr uint32_t kBufferCount = 3;
 constexpr DXGI_FORMAT kSwapChainFormat = DXGI_FORMAT_B8G8R8A8_UNORM;
 constexpr D3D_FEATURE_LEVEL kMinFeatureLevel = D3D_FEATURE_LEVEL_12_0;
 constexpr D3D_FEATURE_LEVEL kFeatureLevels[] = {
@@ -128,7 +130,7 @@ struct Win32Direct3DDevice {
 
     HANDLE fenceEvent = nullptr;
     uint64_t nextFenceValue = 1;
-    uint64_t bufferFenceValues[kBufferCount] = {0, 0};
+    uint64_t bufferFenceValues[kBufferCount] = {0, 0, 0};
     uint32_t currentBufferIndex = 0;
 
     uint32_t width = 1;
@@ -176,6 +178,7 @@ struct Win32Direct3DDevice {
         device.Reset();
         adapter.Reset();
         factory.Reset();
+        skiko::win32cache::getAsyncDiskWriter().drain();
     }
 
     HRESULT recordFailure(HRESULT hr) {
@@ -212,7 +215,7 @@ struct Win32Direct3DDevice {
         if (targetValue == 0) {
             return S_OK;
         }
-        if (checkDeviceLost()) {
+        if (deviceLost) {
             return FAILED(lastHResult) ? lastHResult : DXGI_ERROR_DEVICE_REMOVED;
         }
         if (!fence || !fenceEvent) {
@@ -224,20 +227,25 @@ struct Win32Direct3DDevice {
         if (completed == UINT64_MAX) {
             return recordFailure(DXGI_ERROR_DEVICE_REMOVED);
         }
-        if (completed < targetValue) {
-            HRESULT hr = fence->SetEventOnCompletion(targetValue, fenceEvent);
-            if (FAILED(hr)) {
-                return recordFailure(hr);
-            }
-            DWORD waitResult = WaitForSingleObjectEx(fenceEvent, INFINITE, FALSE);
-            if (waitResult != WAIT_OBJECT_0) {
-                HRESULT winErr = HRESULT_FROM_WIN32(GetLastError());
-                lastHResult = FAILED(winErr) ? winErr : E_FAIL;
-                return lastHResult;
-            }
-            if (fence->GetCompletedValue() == UINT64_MAX) {
-                return recordFailure(DXGI_ERROR_DEVICE_REMOVED);
-            }
+        if (completed >= targetValue) {
+            return S_OK;
+        }
+        if (checkDeviceLost()) {
+            return FAILED(lastHResult) ? lastHResult : DXGI_ERROR_DEVICE_REMOVED;
+        }
+
+        HRESULT hr = fence->SetEventOnCompletion(targetValue, fenceEvent);
+        if (FAILED(hr)) {
+            return recordFailure(hr);
+        }
+        DWORD waitResult = WaitForSingleObjectEx(fenceEvent, INFINITE, FALSE);
+        if (waitResult != WAIT_OBJECT_0) {
+            HRESULT winErr = HRESULT_FROM_WIN32(GetLastError());
+            lastHResult = FAILED(winErr) ? winErr : E_FAIL;
+            return lastHResult;
+        }
+        if (fence->GetCompletedValue() == UINT64_MAX) {
+            return recordFailure(DXGI_ERROR_DEVICE_REMOVED);
         }
         return S_OK;
     }
@@ -435,17 +443,38 @@ struct Win32Direct3DDevice {
         const uint32_t safeW = static_cast<uint32_t>(std::max(1, reqWidth));
         const uint32_t safeH = static_cast<uint32_t>(std::max(1, reqHeight));
 
-        HRESULT hr = waitForGpu();
-        if (FAILED(hr)) {
-            return hr;
+        if (safeW == width && safeH == height) {
+            bool allBuffersValid = true;
+            for (uint32_t i = 0; i < kBufferCount; ++i) {
+                if (!buffers[i]) {
+                    allBuffersValid = false;
+                    break;
+                }
+            }
+            if (allBuffersValid) {
+                lastHResult = S_OK;
+                return S_OK;
+            }
+        }
+
+        uint64_t maxFence = 0;
+        for (uint32_t i = 0; i < kBufferCount; ++i) {
+            if (bufferFenceValues[i] > maxFence) {
+                maxFence = bufferFenceValues[i];
+            }
+        }
+        if (maxFence > 0) {
+            HRESULT waitHr = waitForFenceValue(maxFence);
+            if (FAILED(waitHr)) {
+                return waitHr;
+            }
         }
 
         for (uint32_t i = 0; i < kBufferCount; ++i) {
             buffers[i].Reset();
-            bufferFenceValues[i] = 0;
         }
 
-        hr = swapChain->ResizeBuffers(
+        HRESULT hr = swapChain->ResizeBuffers(
             kBufferCount,
             safeW,
             safeH,
@@ -454,6 +483,10 @@ struct Win32Direct3DDevice {
         );
         if (FAILED(hr)) {
             return recordFailure(hr);
+        }
+
+        for (uint32_t i = 0; i < kBufferCount; ++i) {
+            bufferFenceValues[i] = 0;
         }
 
         hr = acquireSwapChainBuffers();
@@ -794,6 +827,7 @@ SKIKO_EXPORT void org_jetbrains_skiko_Win32Direct3D__1nReleaseResourcesAndAbando
     if (!directContextPtr) return;
     GrDirectContext* context = reinterpret_cast<GrDirectContext*>(directContextPtr);
     context->releaseResourcesAndAbandonContext();
+    skiko::win32cache::getAsyncDiskWriter().drain();
 }
 
 SKIKO_EXPORT KBoolean org_jetbrains_skiko_Win32Direct3D__1nIsContextDeviceLost(
@@ -802,6 +836,29 @@ SKIKO_EXPORT KBoolean org_jetbrains_skiko_Win32Direct3D__1nIsContextDeviceLost(
     if (!directContextPtr) return 1;
     GrDirectContext* context = reinterpret_cast<GrDirectContext*>(directContextPtr);
     return context->isDeviceLost() ? 1 : 0;
+}
+
+SKIKO_EXPORT void org_jetbrains_skiko_Win32Direct3D__1nGetPsoCacheStats(
+    KInteropPointer outCountsPtr
+) {
+    if (!outCountsPtr) return;
+    skiko::win32cache::PsoCacheTelemetry t = {};
+    skiko::win32cache::getPsoCacheTelemetry(t);
+    auto* out = reinterpret_cast<KInt*>(outCountsPtr);
+    out[0] = static_cast<KInt>(t.hits);
+    out[1] = static_cast<KInt>(t.misses);
+    out[2] = static_cast<KInt>(t.stores);
+    out[3] = static_cast<KInt>(t.saves);
+    out[4] = static_cast<KInt>(t.loadErrors);
+    out[5] = static_cast<KInt>(t.discards);
+}
+
+SKIKO_EXPORT void org_jetbrains_skiko_Win32Direct3D__1nResetPsoCacheStats() {
+    skiko::win32cache::resetPsoCacheTelemetry();
+}
+
+SKIKO_EXPORT void org_jetbrains_skiko_Win32Direct3D__1nDrainShaderCacheWrites() {
+    skiko::win32cache::getAsyncDiskWriter().drain();
 }
 
 #endif // defined(SK_BUILD_FOR_WIN) && defined(SK_DIRECT3D)

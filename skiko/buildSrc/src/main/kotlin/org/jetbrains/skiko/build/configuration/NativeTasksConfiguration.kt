@@ -406,7 +406,6 @@ fun SkikoProjectContext.configureNativeTarget(
                 "winmm.lib",
                 "opengl32.lib",
                 "d3d12.lib",
-                "d3dcompiler.lib",
                 "dxgi.lib",
             )
             if (buildType == SkiaBuildType.DEBUG) {

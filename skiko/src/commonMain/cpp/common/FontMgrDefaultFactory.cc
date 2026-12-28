@@ -5,6 +5,7 @@
 #endif
 
 #ifdef SK_BUILD_FOR_WIN
+#include <mutex>
 #include "ports/SkTypeface_win.h"
 #endif
 
@@ -47,7 +48,12 @@ sk_sp<SkFontMgr> SkFontMgrSkikoDefault() {
 #elif defined(SK_BUILD_FOR_MAC) || defined(SK_BUILD_FOR_IOS)
     return SkFontMgr_New_CoreText(nullptr);
 #elif defined(SK_BUILD_FOR_WIN)
-    return SkFontMgr_New_DirectWrite();
+    static std::once_flag onceFlag;
+    static SkFontMgr* defaultMgr = nullptr;
+    std::call_once(onceFlag, []() {
+        defaultMgr = SkFontMgr_New_DirectWrite().release();
+    });
+    return sk_ref_sp(defaultMgr);
 #elif defined(SK_BUILD_FOR_UNIX) || defined(SK_BUILD_FOR_LINUX)
     return SkFontMgr_New_FontConfig(nullptr, SkFontScanner_Make_FreeType());
 #elif defined(SK_BUILD_FOR_ANDROID)
