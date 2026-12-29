@@ -44,7 +44,7 @@ jobs:
           ./gradlew -p skiko --no-daemon --no-configuration-cache --stacktrace \
             -Pdeploy.version=0.156.2-native1 \
             -Pdeploy.release=true \
-            -Pskiko.awt.enabled=false \
+            -Pskiko.awt.enabled=true \
             -Pskiko.android.enabled=true \
             -Pskiko.localRepo="$GITHUB_WORKSPACE/out-m2" \
             :publishAndroidPublicationToLocalM2Repository \
