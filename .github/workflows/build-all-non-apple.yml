@@ -76,24 +76,71 @@ jobs:
                 :skiko-skottie:publishSkikoJvmRuntimeLinuxX64PublicationToLocalM2Repository \
                 :skiko-graphite:publishSkikoJvmRuntimeLinuxX64PublicationToLocalM2Repository \
                 2>&1 | tee /workspace/logs/linux-x64-awt.log
-
-              ./gradlew -p skiko --no-daemon --no-configuration-cache --stacktrace \
-                -Pdeploy.version=0.156.2-native1 \
-                -Pdeploy.release=true \
-                -Pskiko.awt.enabled=false \
-                -Pskiko.native.linux.enabled=true \
-                -Pskiko.localRepo=/workspace/out-m2 \
-                :publishLinuxX64PublicationToLocalM2Repository \
-                :publishLinuxArm64PublicationToLocalM2Repository \
-                :skiko-skottie:publishLinuxX64PublicationToLocalM2Repository \
-                :skiko-skottie:publishLinuxArm64PublicationToLocalM2Repository \
-                2>&1 | tee /workspace/logs/linux-native.log
             '
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: skiko-linux-x64-and-native
+          name: skiko-linux-x64-awt
+          path: |
+            out-m2
+            logs
+          retention-days: 7
+
+  linux-native:
+    name: Skiko Linux x64 + arm64 Native (klibs)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: corretto
+
+      - name: Install Linux native & ARM64 cross-compile toolchain
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y fontconfig libfontconfig1-dev libgl1-mesa-dev libglu1-mesa-dev libx11-dev libxrandr-dev libdbus-1-dev libvulkan-dev pkg-config
+          sudo mkdir -p /opt/arm-gnu-toolchain
+          wget -q https://developer.arm.com/-/media/Files/downloads/gnu-a/10.3-2021.07/binrel/gcc-arm-10.3-2021.07-x86_64-aarch64-none-linux-gnu.tar.xz -O /tmp/arm.tar.xz
+          sudo tar -xf /tmp/arm.tar.xz --strip-components=1 -C /opt/arm-gnu-toolchain
+          rm -f /tmp/arm.tar.xz
+          sudo ln -sf /opt/arm-gnu-toolchain/bin/aarch64-none-linux-gnu-g++ /usr/local/bin/aarch64-linux-gnu-g++
+          sudo ln -sf /opt/arm-gnu-toolchain/bin/aarch64-none-linux-gnu-gcc /usr/local/bin/aarch64-linux-gnu-gcc
+          sudo ln -sf /opt/arm-gnu-toolchain/bin/aarch64-none-linux-gnu-ar /usr/local/bin/aarch64-linux-gnu-ar
+          sudo mkdir -p /opt/arm-gnu-toolchain/aarch64-none-linux-gnu/libc/usr/include
+          for d in fontconfig freetype2 GL X11 KHR; do
+            sudo cp -r "/usr/include/$d" /opt/arm-gnu-toolchain/aarch64-none-linux-gnu/libc/usr/include/
+          done
+          mkdir -p "$GITHUB_WORKSPACE/out-m2" "$GITHUB_WORKSPACE/logs"
+
+      - name: Build & publish Linux x64 and Linux arm64 klibs
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
+        run: |
+          set -euo pipefail
+          export PATH="/usr/local/bin:/opt/arm-gnu-toolchain/bin:$PATH"
+          tr -d "\r" < gradlew > gradlew.lf && mv gradlew.lf gradlew && chmod +x gradlew
+          ./gradlew -p skiko --no-daemon --no-configuration-cache --stacktrace \
+            -Pdeploy.version=0.156.2-native1 \
+            -Pdeploy.release=true \
+            -Pskiko.awt.enabled=false \
+            -Pskiko.native.linux.enabled=true \
+            -Pskiko.localRepo="$GITHUB_WORKSPACE/out-m2" \
+            :publishLinuxX64PublicationToLocalM2Repository \
+            :publishLinuxArm64PublicationToLocalM2Repository \
+            :skiko-skottie:publishLinuxX64PublicationToLocalM2Repository \
+            :skiko-skottie:publishLinuxArm64PublicationToLocalM2Repository \
+            2>&1 | tee "$GITHUB_WORKSPACE/logs/linux-native.log"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skiko-linux-native
           path: |
             out-m2
             logs
