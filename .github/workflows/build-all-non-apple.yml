@@ -1,0 +1,261 @@
+name: Build Skiko Non-Apple Targets (.m2)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - native-desktop
+    paths:
+      - '.github/workflows/build-all-non-apple.yml'
+
+jobs:
+  linux-x64-awt-and-native:
+    name: Skiko Linux x64 AWT + Linux x64/arm64 Native (GLIBC 2.26)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          mkdir -p "$GITHUB_WORKSPACE/out-m2" "$GITHUB_WORKSPACE/logs"
+
+      - name: Build inside amazonlinux:2 container
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -e GRADLE_OPTS="-Dorg.gradle.jvmargs=-Xmx4g" \
+            -w /workspace \
+            amazonlinux:2 bash -euxo pipefail -c '
+              yum install -y tar xz git wget curl zip unzip gzip make \
+                gcc10 gcc10-c++ gcc10-binutils \
+                fontconfig fontconfig-devel freetype freetype-devel \
+                mesa-libGL mesa-libGL-devel mesa-libEGL mesa-libEGL-devel \
+                mesa-libGLU mesa-libGLU-devel mesa-libgbm mesa-libgbm-devel \
+                libdrm libdrm-devel libX11 libX11-devel libXrandr libXrandr-devel \
+                libXext libXext-devel libXrender libXrender-devel libXfixes libXfixes-devel \
+                libXdamage libXdamage-devel libXtst libXtst-devel \
+                vulkan vulkan-devel libglvnd libglvnd-devel dbus-devel dbus-libs
+              ln -sf /usr/bin/gcc10-gcc /usr/bin/gcc
+              ln -sf /usr/bin/gcc10-g++ /usr/bin/g++
+              ln -sf /usr/bin/gcc10-ar /usr/bin/ar
+              ln -sf /usr/bin/gcc10-nm /usr/bin/nm
+
+              mkdir -p /usr/java
+              wget -q https://corretto.aws/downloads/latest/amazon-corretto-21-x64-linux-jdk.tar.gz -O /tmp/jdk.tar.gz
+              tar -xzf /tmp/jdk.tar.gz -C /usr/java
+              mv /usr/java/amazon-corretto-21* /usr/java/21
+              rm -f /tmp/jdk.tar.gz
+              export JAVA_HOME=/usr/java/21
+              export PATH="$JAVA_HOME/bin:/usr/local/bin:/opt/arm-gnu-toolchain/bin:$PATH"
+
+              mkdir -p /opt/arm-gnu-toolchain
+              wget -q https://developer.arm.com/-/media/Files/downloads/gnu-a/10.3-2021.07/binrel/gcc-arm-10.3-2021.07-x86_64-aarch64-none-linux-gnu.tar.xz -O /tmp/arm.tar.xz
+              tar -xf /tmp/arm.tar.xz --strip-components=1 -C /opt/arm-gnu-toolchain
+              rm -f /tmp/arm.tar.xz
+              ln -sf /opt/arm-gnu-toolchain/bin/aarch64-none-linux-gnu-g++ /usr/local/bin/aarch64-linux-gnu-g++
+              ln -sf /opt/arm-gnu-toolchain/bin/aarch64-none-linux-gnu-gcc /usr/local/bin/aarch64-linux-gnu-gcc
+              ln -sf /opt/arm-gnu-toolchain/bin/aarch64-none-linux-gnu-ar /usr/local/bin/aarch64-linux-gnu-ar
+              mkdir -p /opt/arm-gnu-toolchain/aarch64-none-linux-gnu/libc/usr/include
+              for d in fontconfig freetype2 GL X11 KHR; do
+                cp -r "/usr/include/$d" /opt/arm-gnu-toolchain/aarch64-none-linux-gnu/libc/usr/include/
+              done
+
+              tr -d "\r" < gradlew > gradlew.lf && mv gradlew.lf gradlew && chmod +x gradlew
+
+              ./gradlew -p skiko --no-daemon --no-configuration-cache --stacktrace \
+                -Pdeploy.version=0.156.2-native1 \
+                -Pdeploy.release=true \
+                -Pskiko.awt.enabled=true \
+                -Pskiko.arch=x64 \
+                -Pskiko.localRepo=/workspace/out-m2 \
+                :publishSkikoJvmRuntimeLinuxX64PublicationToLocalM2Repository \
+                :skiko-skottie:publishSkikoJvmRuntimeLinuxX64PublicationToLocalM2Repository \
+                :skiko-graphite:publishSkikoJvmRuntimeLinuxX64PublicationToLocalM2Repository \
+                2>&1 | tee /workspace/logs/linux-x64-awt.log
+
+              ./gradlew -p skiko --no-daemon --no-configuration-cache --stacktrace \
+                -Pdeploy.version=0.156.2-native1 \
+                -Pdeploy.release=true \
+                -Pskiko.awt.enabled=false \
+                -Pskiko.native.linux.enabled=true \
+                -Pskiko.localRepo=/workspace/out-m2 \
+                :publishLinuxX64PublicationToLocalM2Repository \
+                :publishLinuxArm64PublicationToLocalM2Repository \
+                :skiko-skottie:publishLinuxX64PublicationToLocalM2Repository \
+                :skiko-skottie:publishLinuxArm64PublicationToLocalM2Repository \
+                2>&1 | tee /workspace/logs/linux-native.log
+            '
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skiko-linux-x64-and-native
+          path: |
+            out-m2
+            logs
+          retention-days: 7
+
+  linux-arm64-awt:
+    name: Skiko Linux arm64 AWT (GLIBC 2.26)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          mkdir -p "$GITHUB_WORKSPACE/out-m2" "$GITHUB_WORKSPACE/logs"
+
+      - name: Build inside amazonlinux:2 arm64 container
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -e GRADLE_OPTS="-Dorg.gradle.jvmargs=-Xmx4g" \
+            -w /workspace \
+            amazonlinux:2 bash -euxo pipefail -c '
+              yum install -y tar xz git wget curl zip unzip gzip make \
+                gcc10 gcc10-c++ gcc10-binutils \
+                fontconfig fontconfig-devel freetype freetype-devel \
+                mesa-libGL mesa-libGL-devel mesa-libEGL mesa-libEGL-devel \
+                mesa-libGLU mesa-libGLU-devel mesa-libgbm mesa-libgbm-devel \
+                libdrm libdrm-devel libX11 libX11-devel libXrandr libXrandr-devel \
+                libXext libXext-devel libXrender libXrender-devel libXfixes libXfixes-devel \
+                libXdamage libXdamage-devel libXtst libXtst-devel \
+                vulkan vulkan-devel libglvnd libglvnd-devel dbus-devel dbus-libs
+              ln -sf /usr/bin/gcc10-gcc /usr/bin/gcc
+              ln -sf /usr/bin/gcc10-g++ /usr/bin/g++
+              ln -sf /usr/bin/gcc10-ar /usr/bin/ar
+              ln -sf /usr/bin/gcc10-nm /usr/bin/nm
+
+              mkdir -p /usr/java
+              wget -q https://corretto.aws/downloads/latest/amazon-corretto-21-aarch64-linux-jdk.tar.gz -O /tmp/jdk.tar.gz
+              tar -xzf /tmp/jdk.tar.gz -C /usr/java
+              mv /usr/java/amazon-corretto-21* /usr/java/21
+              rm -f /tmp/jdk.tar.gz
+              export JAVA_HOME=/usr/java/21
+              export PATH="$JAVA_HOME/bin:$PATH"
+
+              tr -d "\r" < gradlew > gradlew.lf && mv gradlew.lf gradlew && chmod +x gradlew
+
+              ./gradlew -p skiko --no-daemon --no-configuration-cache --stacktrace \
+                -Pdeploy.version=0.156.2-native1 \
+                -Pdeploy.release=true \
+                -Pskiko.awt.enabled=true \
+                -Pskiko.arch=arm64 \
+                -Pskiko.localRepo=/workspace/out-m2 \
+                :publishSkikoJvmRuntimeLinuxArm64PublicationToLocalM2Repository \
+                :skiko-skottie:publishSkikoJvmRuntimeLinuxArm64PublicationToLocalM2Repository \
+                :skiko-graphite:publishSkikoJvmRuntimeLinuxArm64PublicationToLocalM2Repository \
+                2>&1 | tee /workspace/logs/linux-arm64-awt.log
+            '
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skiko-linux-arm64-awt
+          path: |
+            out-m2
+            logs
+          retention-days: 7
+
+  web-js-wasm:
+    name: Skiko Web (JS + WasmJS)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: corretto
+
+      - name: Install Emscripten 4.0.7
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out-m2" "$GITHUB_WORKSPACE/logs"
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 4.0.7
+          "$RUNNER_TEMP/emsdk/emsdk" activate 4.0.7
+
+      - name: Build & publish JS + WasmJS
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
+        run: |
+          set -euo pipefail
+          tr -d "\r" < gradlew > gradlew.lf && mv gradlew.lf gradlew && chmod +x gradlew
+          ./gradlew -p skiko --no-daemon --no-configuration-cache --stacktrace \
+            -Pdeploy.version=0.156.2-native1 \
+            -Pdeploy.release=true \
+            -Pskiko.awt.enabled=false \
+            -Pskiko.wasm.enabled=true \
+            -Pskiko.emsdk.dir="$RUNNER_TEMP/emsdk" \
+            -Pskiko.localRepo="$GITHUB_WORKSPACE/out-m2" \
+            :publishJsPublicationToLocalM2Repository \
+            :publishWasmJsPublicationToLocalM2Repository \
+            :skiko-skottie:publishJsPublicationToLocalM2Repository \
+            :skiko-skottie:publishWasmJsPublicationToLocalM2Repository \
+            2>&1 | tee "$GITHUB_WORKSPACE/logs/web-js-wasm.log"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skiko-web-js-wasm
+          path: |
+            out-m2
+            logs
+          retention-days: 7
+
+  windows-arm64-awt:
+    name: Skiko Windows arm64 AWT
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: microsoft/setup-msbuild@v1
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: corretto
+
+      - name: Build & publish Windows arm64 AWT
+        shell: bash
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/out-m2" "$GITHUB_WORKSPACE/logs"
+          export PATH="/c/Program Files/LLVM/bin:$PATH"
+          which clang-cl.exe lld-link.exe
+          ./gradlew -p skiko --no-daemon --no-configuration-cache --stacktrace \
+            -Pdeploy.version=0.156.2-native1 \
+            -Pdeploy.release=true \
+            -Pskiko.awt.enabled=true \
+            -Pskiko.arch=arm64 \
+            -Pskiko.localRepo="$GITHUB_WORKSPACE/out-m2" \
+            :publishSkikoJvmRuntimeWindowsArm64PublicationToLocalM2Repository \
+            :publishSkikoJvmRuntimeAngleWindowsArm64PublicationToLocalM2Repository \
+            :skiko-skottie:publishSkikoJvmRuntimeWindowsArm64PublicationToLocalM2Repository \
+            :skiko-graphite:publishSkikoJvmRuntimeWindowsArm64PublicationToLocalM2Repository \
+            2>&1 | tee "$GITHUB_WORKSPACE/logs/windows-arm64-awt.log"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skiko-windows-arm64-awt
+          path: |
+            out-m2
+            logs
+          retention-days: 7
